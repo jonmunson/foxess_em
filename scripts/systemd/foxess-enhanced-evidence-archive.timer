@@ -1,0 +1,10 @@
+[Unit]
+Description=Retain FoxESS Enhanced archive evidence
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+Persistent=true
+Unit=foxess-enhanced-evidence-archive.service
+
+[Install]
+WantedBy=timers.target

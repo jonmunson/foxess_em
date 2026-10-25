@@ -76,6 +76,13 @@ class FakeConfigEntries:
 
 
 class FakeHass:
+    async def async_add_executor_job(self, target, *args):
+        self.loop = asyncio.get_running_loop()
+        return await asyncio.to_thread(target, *args)
+
+    def async_create_task(self, coroutine):
+        return asyncio.create_task(coroutine)
+
     def __init__(self):
         self.data = {}
         self.services = FakeServices()
@@ -274,36 +281,42 @@ def test_enabled_shadow_is_read_only_and_unload_reload_is_clean(
     assert controller.update().status in {"ok", "unavailable"}
     assert patched_root.writes == []
 
-    hass = FakeHass()
-    first_entry = FakeEntry(True)
-    state = asyncio.run(setup(hass, first_entry))
-    assert state["enhanced"].enabled is True
-    assert state["enhanced"].status == "ok"
-    assert patched_root.writes == []
-    state["enhanced"].update_callback()
-    assert patched_root.writes == []
-    assert len(state["controllers"]["battery"].listeners) == 1
-    assert len(state["enhanced_average"].listeners) == 1
-    assert state["controllers"]["battery"].listeners[0] is state["enhanced"]
-    assert state["enhanced_average"].listeners[0] is state["enhanced"]
-    state["controllers"]["battery"].listeners[0].update_callback()
-    state["enhanced_average"].listeners[0].update_callback()
-    assert state["enhanced"].status == "ok"
-    first_controllers = tuple(state["controllers"].values())
-    first_history = state["enhanced_average"]
-    assert asyncio.run(async_unload_entry(hass, first_entry)) is True
-    assert not hass.data[DOMAIN].get("synthetic-entry")
-    assert all(controller.unloaded for controller in first_controllers)
-    assert first_history.unloaded is True
+    async def run():
+        hass = FakeHass()
+        first_entry = FakeEntry(True)
+        state = await setup(hass, first_entry)
+        assert state["enhanced"].enabled is True
+        assert state["enhanced"].status == "ok"
+        assert patched_root.writes == []
+        state["enhanced"].update_callback()
+        assert patched_root.writes == []
+        assert len(state["controllers"]["battery"].listeners) == 1
+        assert len(state["enhanced_average"].listeners) == 1
+        assert state["controllers"]["battery"].listeners[0] is state["enhanced"]
+        assert state["enhanced_average"].listeners[0] is state["enhanced"]
+        state["controllers"]["battery"].listeners[0].update_callback()
+        state["enhanced_average"].listeners[0].update_callback()
+        await asyncio.sleep(0)
+        if state["enhanced"]._task is not None:
+            await state["enhanced"]._task
+        assert state["enhanced"].status == "ok"
+        first_controllers = tuple(state["controllers"].values())
+        first_history = state["enhanced_average"]
+        assert await async_unload_entry(hass, first_entry) is True
+        assert not hass.data[DOMAIN].get("synthetic-entry")
+        assert all(controller.unloaded for controller in first_controllers)
+        assert first_history.unloaded is True
 
-    # Reload creates a fresh graph with one listener per read-only source; the
-    # previous callbacks do not survive unload and no write is emitted.
-    second_entry = FakeEntry(True)
-    reloaded = asyncio.run(setup(hass, second_entry))
-    assert len(reloaded["controllers"]["battery"].listeners) == 1
-    assert len(reloaded["enhanced_average"].listeners) == 1
-    assert patched_root.writes == []
-    assert asyncio.run(async_unload_entry(hass, second_entry)) is True
+        # Reload creates a fresh graph with one listener per read-only source; the
+        # previous callbacks do not survive unload and no write is emitted.
+        second_entry = FakeEntry(True)
+        reloaded = await setup(hass, second_entry)
+        assert len(reloaded["controllers"]["battery"].listeners) == 1
+        assert len(reloaded["enhanced_average"].listeners) == 1
+        assert patched_root.writes == []
+        assert await async_unload_entry(hass, second_entry) is True
+
+    asyncio.run(run())
 
 
 def test_explicit_legacy_service_call_is_the_only_recorded_write(

@@ -60,12 +60,7 @@ def plan_energy(inp: PlannerInput | None = None, **kwargs) -> EnhancedPlan:
             "error",
             diagnostics=Diagnostics("error", ("non-finite input",)),
         )
-    if (
-        inp.capacity_kwh < 0
-        or not 0 <= inp.min_soc <= 100
-        or not 0 <= inp.soc <= 100
-        or inp.soc < inp.min_soc
-    ):
+    if inp.capacity_kwh < 0 or not 0 <= inp.min_soc <= 100 or not 0 <= inp.soc <= 100:
         raise ValueError("invalid battery state")
     if (
         not 0 < inp.charge_efficiency <= 1
@@ -77,7 +72,16 @@ def plan_energy(inp: PlannerInput | None = None, **kwargs) -> EnhancedPlan:
     needed = max(0.0, inp.load_kwh - inp.pv_kwh) + max(0.0, inp.reserve_kwh)
     charge = max(0.0, needed - usable) / inp.charge_efficiency
     charge = min(charge, inp.max_charge_power_kw * inp.interval_hours)
-    status = "surplus_pv" if inp.pv_kwh >= inp.load_kwh else "ok"
+    below_minimum = inp.soc < inp.min_soc
+    status = (
+        "below_min_soc"
+        if below_minimum
+        else ("surplus_pv" if inp.pv_kwh >= inp.load_kwh else "ok")
+    )
+    diagnostics = Diagnostics(
+        status=status,
+        messages=("soc_below_minimum",) if below_minimum else (),
+    )
     target = charge
     return EnhancedPlan(
         target,
@@ -85,7 +89,7 @@ def plan_energy(inp: PlannerInput | None = None, **kwargs) -> EnhancedPlan:
         max(0.0, inp.reserve_kwh),
         status,
         target - inp.legacy_target_kwh,
-        Diagnostics(status=status),
+        diagnostics,
     )
 
 

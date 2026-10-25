@@ -126,12 +126,35 @@ def test_snapshot_uses_period_start_after_legacy_model_resets_forecast_index():
     assert isinstance(frame.index, pd.RangeIndex)
 
 
-@pytest.mark.parametrize("state", [None, "unknown", "nan"])
+@pytest.mark.parametrize("state", [None, "unknown", "", "nan", "inf", "-inf"])
 def test_snapshot_rejects_missing_or_invalid_soc(state):
     with pytest.raises(SnapshotUnavailable) as error:
         provider(state=state)()
 
     assert error.value.diagnostics == ("soc_unavailable",)
+
+
+@pytest.mark.parametrize(
+    "state", [None, "unknown", "", "nan", "inf", "-inf", "-1", "101"]
+)
+def test_bad_soc_is_never_published_as_healthy_through_controller(state):
+    from custom_components.foxess_em.enhanced.controller import EnhancedController
+
+    controller = EnhancedController(True, provider(state=state))
+    assert controller.update().status in {"error", "unavailable"}
+    assert controller.last_evaluated_at is not None
+
+
+def test_observed_low_soc_through_real_snapshot_and_controller():
+    from custom_components.foxess_em.enhanced.controller import EnhancedController
+
+    source = provider(state="10")
+    source.min_soc = 11
+    controller = EnhancedController(True, source)
+    result = controller.update()
+    assert result.status == "below_min_soc"
+    assert "soc_below_minimum" in result.diagnostics
+    assert "fixed_reserve_fallback" in result.diagnostics
 
 
 def test_snapshot_rejects_forecast_without_rows_in_horizon():

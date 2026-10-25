@@ -243,7 +243,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
                 load_percentile=enhanced["enhanced_load_percentile"],
                 load_match_mode=enhanced["enhanced_load_match_mode"],
             )
-            enhanced_controller = EnhancedController(True, provider)
+            enhanced_controller = EnhancedController(True, provider, hass=hass)
             hass.data[DOMAIN][entry.entry_id]["enhanced_provider"] = provider
             hass.data[DOMAIN][entry.entry_id]["enhanced_average"] = enhanced_average
             hass.data[DOMAIN][entry.entry_id]["enhanced_unsubscribe"] = (
@@ -262,7 +262,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             enhanced_controller = EnhancedController(True, None)
         hass.data[DOMAIN][entry.entry_id]["enhanced"] = enhanced_controller
         try:
-            enhanced_controller.update()
+            if enhanced_controller.hass is None:
+                enhanced_controller.update()
+            else:
+                await enhanced_controller.async_update_callback()
         except Exception:  # defensive: enhanced must not block legacy setup
             _LOGGER.warning(
                 "Initial enhanced update failed; continuing legacy setup", exc_info=True

@@ -16,6 +16,13 @@ When enabled, five read-only sensors are published: **Enhanced Target**, **Charg
 
 The planner reports fallback diagnostics when requested forecast quantiles are absent. `blend` uses the midpoint of P10 and P50 and falls back to the compatible `pv_estimate` value when a quantile is absent. The live load model reads a separate 7–30-day Recorder window, applies the selected percentile per local minute, and can choose matching weekday/weekend profiles. The legacy two-day controller remains unchanged.
 
+### Reliability and freshness
+
+- An observed SoC below the configured minimum is a real battery condition, not malformed input. Enhanced reports `below_min_soc` with `soc_below_minimum`, treating usable energy above the floor as zero. This remains a diagnostic, not permission to charge. Out-of-range SoC/minimum values remain invalid.
+- Enhanced evaluations run in the HA executor; upstream callbacks cross to the HA loop through a thread-safe scheduling boundary. Sensor publishing uses HA's thread-safe scheduling API. Evaluations are serialized, and results from work completing after unload are discarded.
+- Each sensor exposes `evaluation_timestamp`: the UTC completion time of the latest evaluation, including unavailable/error outcomes. This proves an evaluation completed, **not** that every source input was recently measured. An unchanged target or held `ok` must not be counted as continuously fresh evidence.
+- Retain raw evidence outside Recorder's purge window using the [read-only collector](evidence-retention.md). Preserve original source timestamps, missing/error markers, and gaps. Start a new prospective review window only after deployment and live verification; pre-fix history is baseline evidence, not validation of this repair.
+
 ### Honest current limitations
 
 - Actual-PV feedback and adaptive reserve are not connected to live operation; the fixed day buffer is used as a clearly diagnosed reserve fallback.

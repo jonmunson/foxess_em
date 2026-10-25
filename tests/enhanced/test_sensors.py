@@ -34,7 +34,7 @@ def test_five_sensors_have_stable_ids_values_and_safe_attributes():
         "FoxESS Enhanced Legacy Delta",
     }
     for entity in entities:
-        assert set(entity.extra_state_attributes) == {"status", "diagnostics"}
+        assert set(entity.extra_state_attributes) == {"status", "evaluation_timestamp", "diagnostics"}
         assert "api" not in repr(entity.extra_state_attributes).lower()
 
 

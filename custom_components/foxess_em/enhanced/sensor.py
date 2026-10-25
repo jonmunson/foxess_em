@@ -43,6 +43,10 @@ class EnhancedDiagnosticSensor(SensorEntity):
     def extra_state_attributes(self):
         return {
             "status": self._controller.status,
+            "evaluation_timestamp": (
+                self._controller.last_evaluated_at.isoformat()
+                if self._controller.last_evaluated_at is not None else None
+            ),
             "diagnostics": list(self._controller.diagnostics),
         }
 
@@ -57,7 +61,7 @@ class EnhancedDiagnosticSensor(SensorEntity):
         await super().async_will_remove_from_hass()
 
     def update_callback(self):
-        self.async_write_ha_state()
+        self.schedule_update_ha_state()
 
 
 def sensors(controller, entry):
