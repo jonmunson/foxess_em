@@ -4,15 +4,11 @@ import logging
 from typing import Any
 
 from attr import dataclass
-from homeassistant.components.sensor import (
-    ExtraStoredData,
-    RestoreEntity,
-    SensorDeviceClass,
-    SensorEntity,
-)
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_IDENTIFIERS, ATTR_NAME
 from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from custom_components.foxess_em.common.callback_controller import CallbackController
 
