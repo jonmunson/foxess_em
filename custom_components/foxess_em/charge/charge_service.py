@@ -3,10 +3,11 @@
 import asyncio
 from datetime import date, datetime, time, timedelta
 import logging
+import math
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant
 from homeassistant.helpers.event import (
-    async_track_state_change,
+    async_track_state_change_event,
     async_track_utc_time_change,
 )
 
@@ -163,10 +164,17 @@ class ChargeService(UnloadController):
         _LOGGER.debug("Releasing SoC hold")
         await self._fox.set_min_soc(self._original_soc * 100)
 
-    async def _battery_soc_change(
-        self, entity, old_state, new_state
-    ):  # pylint: disable=unused-argument
-        new_state = float(new_state.state)
+    async def _battery_soc_change(self, event: Event[EventStateChangedData]) -> None:
+        """Handle valid battery SoC measurements from a state-change event."""
+        state = event.data.get("new_state")
+        if state is None:
+            return
+        try:
+            new_state = float(state.state)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(new_state) or not 0 <= new_state <= 100:
+            return
 
         if self._custom_charge_profile and new_state > 90:
             step_down_charge = round(
@@ -189,7 +197,7 @@ class ChargeService(UnloadController):
 
     def _start_listening(self):
         # Setup trigger to stop charge when target percentage is met
-        track_charge = async_track_state_change(
+        track_charge = async_track_state_change_event(
             self._hass,
             self._battery_soc,
             self._battery_soc_change,
