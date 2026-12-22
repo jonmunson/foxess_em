@@ -7,6 +7,8 @@ import pytest
 
 from custom_components.foxess_em.config_flow import EnhancedOptionsFlowHandler
 from custom_components.foxess_em.const import (
+    ECO_END_TIME,
+    ECO_START_TIME,
     ENHANCED_ENABLED,
     ENHANCED_HISTORY_DAYS,
     ENHANCED_LOAD_MATCH_MODE,
@@ -36,12 +38,20 @@ def test_normalize_settings_replaces_bad_mode_and_history():
 
 def test_options_schema_uses_options_then_data_defaults():
     entry = SimpleNamespace(
-        data={ENHANCED_ENABLED: False, ENHANCED_MODE: "p10", ENHANCED_HISTORY_DAYS: 8},
+        data={
+            ECO_START_TIME: "00:30:00",
+            ECO_END_TIME: "04:30:00",
+            ENHANCED_ENABLED: False,
+            ENHANCED_MODE: "p10",
+            ENHANCED_HISTORY_DAYS: 8,
+        },
         options={ENHANCED_ENABLED: True, ENHANCED_MODE: "p90"},
     )
     result = asyncio.run(EnhancedOptionsFlowHandler(entry).async_step_init())
     schema = result["data_schema"]
     assert schema({}) == {
+        ECO_START_TIME: "00:30:00",
+        ECO_END_TIME: "04:30:00",
         ENHANCED_ENABLED: True,
         ENHANCED_MODE: "p90",
         ENHANCED_HISTORY_DAYS: 8,
