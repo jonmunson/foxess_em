@@ -57,8 +57,9 @@ class T(unittest.TestCase):
 
 def test_capture_roundtrip_and_same_timestamp_no_loss(tmp_path):
     result = {"captured_at": "2026-10-25T20:00:00+00:00", "errors": []}
-    first = c.write_capture(result, tmp_path)
-    second = c.write_capture(result, tmp_path)
+    now = dt.datetime.fromisoformat(result["captured_at"])
+    first = c.write_capture(result, tmp_path, now=now)
+    second = c.write_capture(result, tmp_path, now=now)
     assert first != second
     assert json.loads(first.read_text()) == result
     assert json.loads(second.read_text()) == result
