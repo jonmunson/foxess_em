@@ -16,6 +16,18 @@ When enabled, five read-only sensors are published: **Enhanced Target**, **Charg
 
 The planner reports fallback diagnostics when requested forecast quantiles are absent. `blend` uses the midpoint of P10 and P50 and falls back to the compatible `pv_estimate` value when a quantile is absent. The live load model reads a separate 7–30-day Recorder window, applies the selected percentile per local minute, and can choose matching weekday/weekend profiles. The legacy two-day controller remains unchanged.
 
+### Original controller charging times
+
+The integration's options form also exposes `eco_start_time` and `eco_end_time`
+with Home Assistant time selectors. Options override the original entry data;
+saving preserves other existing options and does not require credentials again.
+These are settings for the **original write-capable controller**, not Enhanced.
+Restoring its enabled switch at startup can reapply its configured off-peak
+period to the inverter. Before restarting after a repair, compare those times
+with the working inverter schedule and explicitly resolve discrepancies. Changing
+only the inverter's time window is not durable if the controller still stores
+different times. Enhanced remains read-only regardless of these fields.
+
 ### Reliability and freshness
 
 - An observed SoC below the configured minimum is a real battery condition, not malformed input. Enhanced reports `below_min_soc` with `soc_below_minimum`, treating usable energy above the floor as zero. This remains a diagnostic, not permission to charge. Out-of-range SoC/minimum values remain invalid.

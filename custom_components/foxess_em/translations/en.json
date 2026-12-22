@@ -84,6 +84,19 @@
   },
   "options": {
     "step": {
+      "init": {
+        "title": "Charging times and Enhanced shadow settings",
+        "description": "The original controller reapplies these charging times at startup. Keep them aligned with your intended off-peak window. Enhanced remains read-only.",
+        "data": {
+          "eco_start_time": "Off-peak charging start",
+          "eco_end_time": "Off-peak charging end",
+          "enhanced_enabled": "Enable read-only Enhanced diagnostics",
+          "enhanced_mode": "Enhanced forecast mode",
+          "enhanced_history_days": "Load-history days",
+          "enhanced_load_percentile": "Load percentile",
+          "enhanced_load_match_mode": "Load matching mode"
+        }
+      },
       "user": {
         "title": "FoxESS - Energy Management: (1/4)",
         "description": "Please enter your Solcast API Key - https://toolkit.solcast.com.au/live-forecast",

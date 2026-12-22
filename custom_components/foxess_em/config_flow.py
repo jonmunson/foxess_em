@@ -461,7 +461,7 @@ class BatteryManagerFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class EnhancedOptionsFlowHandler(config_entries.OptionsFlow):
-    """Edit enhanced settings without repeating credentials."""
+    """Edit charging times and Enhanced settings without repeating credentials."""
 
     def __init__(self, config_entry):
         self._config_entry = config_entry
@@ -469,6 +469,20 @@ class EnhancedOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         schema = vol.Schema(
             {
+                vol.Required(
+                    ECO_START_TIME,
+                    default=self._config_entry.options.get(
+                        ECO_START_TIME,
+                        self._config_entry.data.get(ECO_START_TIME, "00:00:00"),
+                    ),
+                ): selector.TimeSelector(),
+                vol.Required(
+                    ECO_END_TIME,
+                    default=self._config_entry.options.get(
+                        ECO_END_TIME,
+                        self._config_entry.data.get(ECO_END_TIME, "00:00:00"),
+                    ),
+                ): selector.TimeSelector(),
                 vol.Required(
                     ENHANCED_ENABLED,
                     default=self._config_entry.options.get(
@@ -508,5 +522,7 @@ class EnhancedOptionsFlowHandler(config_entries.OptionsFlow):
             }
         )
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            return self.async_create_entry(
+                title="", data={**self._config_entry.options, **user_input}
+            )
         return self.async_show_form(step_id="init", data_schema=schema)
