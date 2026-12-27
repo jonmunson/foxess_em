@@ -7,3 +7,6 @@ venv
 home-assistant_v2.db
 custom_components/hacs
 config
+# Isolated watchdog environments and generated test evidence.
+/.venv-*/
+/artifacts/
