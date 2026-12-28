@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntries, ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant import loader
 
 
 @pytest.fixture
@@ -35,11 +36,64 @@ def entry(synthetic_data):
 @pytest.fixture
 async def hass(tmp_path):
     instance = HomeAssistant(str(tmp_path))
-    instance.config_entries = ConfigEntries(instance, instance.config)
+    instance.config_entries = ConfigEntries(instance, {})
+    loader.async_setup(instance)
     # Do not fire HA_STARTED: recorder history/Solcast startup acquisition is
     # outside these focused tests and all network is blocked by pytest-socket.
     yield instance
     await instance.async_stop()
+
+
+async def initialize_platform_hass(hass):
+    """Initialize HA registries/storage and recorder for managed entry setup."""
+    from homeassistant.bootstrap import async_load_base_functionality
+    from homeassistant.config_entries import ConfigEntries
+    from homeassistant.helpers.recorder import async_initialize_recorder
+
+    hass.config_entries = ConfigEntries(hass, {})
+    if "custom_components" not in hass.data:
+        loader.async_setup(hass)
+    assert await async_load_base_functionality(hass)
+    async_initialize_recorder(hass)
+    # Calendar registers an HTTP view. Keep that network-serving boundary fake;
+    # calendar itself, its entities and every platform forward remain real.
+    hass.http = MagicMock()
+    hass.config.components.add("http")
+    return hass
+
+
+@pytest.fixture
+async def platform_hass(hass):
+    return await initialize_platform_hass(hass)
+
+
+@pytest.fixture
+def startup_io():
+    """Synthetic acquisition only; controllers, recorder and entity I/O are real."""
+    from datetime import datetime, timedelta, timezone
+    from homeassistant.core import State
+
+    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    forecast = [
+        {"period_start": (start + timedelta(minutes=30 * i)).isoformat(),
+         "period_end": (start + timedelta(minutes=30 * (i + 1))).isoformat(),
+         "pv_estimate": 0.25}
+        for i in range(96)
+    ]
+
+    def synthetic_history(instance, begin, end, entity_id):
+        return {entity_id: [State(entity_id, "0.5", last_changed=begin),
+                            State(entity_id, "0.5", last_changed=end - timedelta(hours=1))]}
+
+    with patch("custom_components.foxess_em.forecast.solcast_api.SolcastApiClient.async_get_sites",
+               new=AsyncMock(return_value={"sites": [{"resource_id": "synthetic-site"}]})), patch(
+        "custom_components.foxess_em.forecast.solcast_api.SolcastApiClient.async_get_data",
+        new=AsyncMock(return_value=forecast)
+    ) as fetch, patch(
+        "custom_components.foxess_em.average.average_model.history.state_changes_during_period",
+        side_effect=synthetic_history
+    ):
+        yield fetch
 
 
 @pytest.fixture

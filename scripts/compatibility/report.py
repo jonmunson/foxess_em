@@ -3,10 +3,13 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 
 MARKER = "<!-- foxess-em-ha-watchdog-v1 -->"
+MAX_RESULT_BYTES = 8 * 1024
+MAX_JUNIT_BYTES = 2 * 1024 * 1024
 
 
 def summarize(results):
@@ -20,7 +23,11 @@ def summarize(results):
 
 def reconcile(results, existing):
     # Never close arbitrary labelled issues or the specification issue.
-    matching = sorted((i for i in existing if MARKER in (i.get("body") or "")), key=lambda i: i["number"])
+    matching = sorted(
+        (i for i in existing if isinstance(i, dict) and isinstance(i.get("number"), int)
+         and MARKER in (i.get("body") if isinstance(i.get("body"), str) else "")),
+        key=lambda i: i["number"],
+    )
     if summarize(results)["green"]:
         return {"action": "close", "numbers": [i["number"] for i in matching]}
     return {"action": "update" if matching else "create", "number": matching[0]["number"] if matching else None,
@@ -34,24 +41,38 @@ def load_results(directory):
         if lane not in ("stable", "preview"):
             continue
         try:
-            data = json.loads(path.read_text())
+            if path.stat().st_size > MAX_RESULT_BYTES:
+                raise ValueError("result artifact exceeds size limit")
+            data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or data.get("lane") != lane:
                 raise ValueError("wrong artifact lane")
-        except (ValueError, OSError):
+        except (ValueError, OSError, UnicodeError):
             data = {"lane": lane, "status": "invalid-artifact"}
         results[lane] = data
     return results
+
+
+def fenced(text, language):
+    """Keep artifact backticks inside their code block, never issue Markdown."""
+    width = max(3, max((len(run.group()) for run in re.finditer(r"`+", text)), default=0) + 1)
+    fence = "`" * width
+    return [fence + language, text, fence]
 
 
 def issue_body(results, directory, run_url):
     lines = [MARKER, "## Home Assistant compatibility watchdog", "", f"Run and downloadable logs: {run_url}", "Specification: #12. No automatic production changes.", ""]
     for lane in ("stable", "preview"):
         result = results.get(lane, {})
-        lines += [f"### {lane}: {result.get('status', 'missing-artifact')}",
-                  "```json", json.dumps(result, indent=2), "```"]
+        # Status is untrusted too: render only a fixed vocabulary in headings.
+        status = result.get("status", "missing-artifact")
+        if status not in ("passed", "failed", "test-failure", "infrastructure-failure", "no-preview", "missing-artifact", "invalid-artifact", "install-failed", "setup-failed", "timeout"):
+            status = "invalid-artifact"
+        lines += [f"### {lane}: {status}", *fenced(json.dumps(result, indent=2), "json")]
         junit = Path(directory) / f"compatibility-{lane}" / "junit.xml"
         if junit.exists():
             try:
+                if junit.stat().st_size > MAX_JUNIT_BYTES:
+                    raise ValueError("JUnit artifact exceeds size limit")
                 failures = ET.parse(junit).getroot().findall(".//testcase")
                 snippets = []
                 for case in failures:
@@ -60,9 +81,11 @@ def issue_body(results, directory, run_url):
                         node = case.find("error")
                     if node is not None:
                         snippets.append(f"{case.get('classname')}.{case.get('name')}: {(node.text or '')[:1800]}")
+                        if len(snippets) == 5:
+                            break
                 if snippets:
-                    lines += ["Failing tests (first five):", "```text", "\n".join(snippets[:5]), "```"]
-            except (ET.ParseError, OSError):
+                    lines += ["Failing tests (first five):", *fenced("\n".join(snippets), "text")]
+            except (ET.ParseError, OSError, ValueError):
                 lines.append("JUnit unreadable; use the workflow logs.")
     lines += ["", "## Resume", "1. Inspect this run's exact tested commit and install/freeze/pytest artifacts.",
               "2. Follow docs/ha-compatibility-watchdog.md; reproduce with the recorded Python and HA versions.",

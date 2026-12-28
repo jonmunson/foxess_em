@@ -115,6 +115,41 @@ def test_bad_artifact_is_failure_and_junit_trace_is_reported(tmp_path):
     assert "synthetic.regression" in body and "expected error" in body
 
 
+def test_reporter_rejects_oversized_or_non_utf8_results(tmp_path):
+    directory = tmp_path / "compatibility-stable"
+    directory.mkdir()
+    (directory / "result.json").write_bytes(b"{" + b"x" * r.MAX_RESULT_BYTES + b"}")
+    assert r.load_results(tmp_path)["stable"] == {"lane": "stable", "status": "invalid-artifact"}
+    (directory / "result.json").write_bytes(b"\xff\xfe")
+    assert r.load_results(tmp_path)["stable"]["status"] == "invalid-artifact"
+
+
+def test_reporter_rejects_oversized_junit_without_parsing_it(tmp_path):
+    directory = tmp_path / "compatibility-stable"
+    directory.mkdir()
+    (directory / "junit.xml").write_bytes(b"<testsuite>" + b"x" * r.MAX_JUNIT_BYTES + b"</testsuite>")
+    body = r.issue_body({}, tmp_path, "https://example.invalid/run")
+    assert "JUnit unreadable; use the workflow logs." in body
+
+
+def test_reconcile_ignores_malformed_issue_rows():
+    existing = [{"number": "12", "body": r.MARKER}, {"number": 13, "body": None}, "bad-row"]
+    assert r.reconcile({}, existing) == {"action": "create", "number": None, "duplicates": []}
+
+
+def test_reporter_keeps_artifact_markdown_inside_fences(tmp_path):
+    directory = tmp_path / "compatibility-stable"
+    directory.mkdir()
+    (directory / "junit.xml").write_text(
+        '<testsuite><testcase name="synthetic"><failure>```\n# injected heading\n```</failure></testcase></testsuite>'
+    )
+    body = r.issue_body({"stable": {"status": "bad\n# injected status", "detail": "```"}}, tmp_path, "https://example.invalid/run")
+    assert "### stable: invalid-artifact" in body
+    assert "````json" in body
+    assert "````text\n" in body
+    assert "### stable: bad" not in body
+
+
 def test_pypi_adapter_can_be_tested_without_network(monkeypatch):
     class Response:
         def __enter__(self):

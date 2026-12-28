@@ -2,7 +2,7 @@
 
 Specification: <https://github.com/jonmunson/foxess_em/issues/12>
 
-## Status (2026-12-27)
+## Status (updated 2026-12-28)
 
 **Implemented and locally exercised; NOT activated on GitHub and NOT green.**
 No runtime integration files, release, live Home Assistant settings or inverter
@@ -12,6 +12,64 @@ Base: `215305f1e6943a667bfa5831d287a06a69fc4bf3` (`main`, v1.10.4).
 Branch: `maintenance/ha-compatibility-watchdog`.
 Local worktree: `/home/hermes/workspaces/jon/foxess_em_watchdog`.
 The PR/issue comments identify the immutable implementation commit.
+
+### Latest verified checkpoint
+
+- **HA 2026.12.2: 86 passed / 2 failed**; **HA 2026.12.3: 86 passed / 2 failed**.
+  Both full functional runs used Python 3.14.5 and `-c pytest-compat.ini`.
+  Breakdown per version: 50 existing passes, 31 watchdog unit passes, and
+  5 compatibility passes / 2 failures. No skips or expected failures were added.
+- The two remaining failures are now separately specified as #14 (sparse options
+  discard required configuration) and #15 (services survive controller unload).
+  They are runtime defects, not new harness failures. Runtime fixes remain outside
+  this maintenance PR.
+- Real managed entry setup, all four platform forwards, HA startup, controller
+  acquisition, service dispatch to the mocked inverter, reload and unload pass.
+  Registry IDs survive reload; unload permits HA's normal unavailable/restored
+  registry placeholders rather than incorrectly requiring every state to vanish.
+- A second HA instance reads the first instance's actual temporary `.storage`
+  files. Config entry data, registry IDs, the persistent Disable Auto Charge
+  switch, and the existing legacy-ID forecast cache survive shutdown/restart.
+  The test verifies the on-disk restore records and exposed forecast attributes,
+  including the original timestamp, and proves no second forecast fetch occurs.
+- **actionlint 1.7.12 passes** against the inactive workflow template. The binary
+  was downloaded from the official release and its SHA-256 checksum verified.
+- Reporter tests now reject oversized/non-UTF-8 result files, oversized JUnit,
+  malformed issue rows and Markdown fence/status injection. JSON limit is 8 KiB;
+  JUnit limit is 2 MiB. Failure excerpts stop after five entries.
+
+Latest HA testing used the complete official 2026.12.3 wheel as a task-local
+`PYTHONPATH` overlay on the existing isolated 2026.12.2 test environment. All **52
+applicable Requires-Dist entries** were checked against installed distributions
+and matched. This is actual latest-version execution, **not** a clean dependency
+installation and **not** hosted CI. The shared environment was not modified.
+The wheel SHA-256 was
+`6c9b658bf847d2cc667052f1cb2009389d2e1892a47cacf60ff1653b06aec28a`.
+The host retained at least 1 GiB available throughout this bounded test.
+
+Reproduction on this host while the temporary overlay exists:
+
+```bash
+PYTHONPATH=/home/hermes/.hermes/cache/scratch/foxess-watchdog-latest/overlay:/home/hermes/.hermes/cache/scratch/foxess-watchdog-test-deps:. \
+/home/hermes/workspaces/jon/foxess_em_main_consolidation/.venv/bin/python \
+  -m pytest -c pytest-compat.ini --disable-warnings --tb=short
+```
+
+Temporary evidence directory: `/home/hermes/.hermes/cache/scratch/foxess-watchdog-latest`.
+`final-ha2026.12.2.{log,xml}` and `final-ha2026.12.3.{log,xml}` contain the final
+runs; dependency/interpreter/checksum metadata is alongside them. Scratch is
+ephemeral and the large overlay is removed after verification to restore disk
+headroom. For durable reproduction elsewhere, use the fresh-environment runner
+below with the exact published HA release. Do not rely on scratch surviving.
+
+Remaining limits: HTTP serving is mocked (calendar view registration only),
+Solcast acquisition and recorder history-query results are synthetic, and these
+tests do not cover a physical inverter, user dashboards, host/process reboot or
+all multi-entry ownership cases. Restart cache coverage models an existing
+installation's legacy `sensor.foxess_em_forecast` ID; fresh installations whose
+IDs differ from that hard-coded lookup need separate coverage. The workflow is
+still inactive, reporter remote writes are not hosted/end-to-end verified, and
+the inherited whole-project 100% coverage gate remains unmet and unchanged.
 
 ## Design
 
@@ -42,12 +100,14 @@ The PR/issue comments identify the immutable implementation commit.
 
 ## Test boundary — do not overclaim
 
-The focused new tests use real `HomeAssistant`, controller, service-registry,
+The original focused tests use real `HomeAssistant`, controller, service-registry,
 forecast-model and state objects. External client/session construction is mocked.
 Platform forwarding/unloading is mocked, HA_STARTED is not fired, and recorder
-history acquisition is not booted. These are **not** full HA end-to-end startup,
-entity-registry persistence or restart tests. Expanding that harness remains an
-unchecked acceptance criterion; do not label it complete.
+history acquisition is not booted. These original tests alone do **not** establish
+full HA end-to-end startup, entity-registry persistence or restart behavior.
+The two managed lifecycle/restart tests described in the latest checkpoint now
+cross this platform/startup/storage boundary; their
+remaining HTTP/acquisition/multi-entry limits are still explicit.
 
 The existing charge tests exercise HA's real event bus and the target/hysteresis,
 invalid-state and callback cleanup paths. Existing transport tests check Modbus
@@ -94,7 +154,7 @@ separate command is not evidence that coverage passes.
 Do not invoke `scripts/compatibility/report.py` casually: its CLI mutates GitHub
 issues when given credentials. Its unit tests mock GitHub writes and are safe.
 
-## Measured results and failures
+## Initial measured results and failures (2026-12-27; historical)
 
 Actual local execution used Python **3.14.5**, HA **2026.12.2**, pytest **9.2.0**,
 pytest-asyncio **1.5.0**, pandas **3.1.2**, PyModbus **3.17.0**, packaging **26.4**,
@@ -163,8 +223,8 @@ run hosted PR checks. Weekly/manual workflows require the workflow on the
 default branch; scheduled Actions may also require the owner to enable Actions
 in a fork. Do not change repository settings or merge without approval.
 
-YAML parsing/security-structure tests pass locally. Full actionlint validation,
-hosted stable execution and end-to-end issue publishing have **not** been verified.
+YAML parsing/security-structure tests and full actionlint validation pass locally.
+Hosted stable execution and end-to-end issue publishing have **not** been verified.
 The reporter's create/update/recovery decisions, duplicate handling, bad/missing
 artifacts, JUnit extraction and write-readback paths are exercised offline.
 
