@@ -1,0 +1,109 @@
+name: HA compatibility watchdog
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ha-compatibility-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: python -m pip install 'packaging>=24'
+      - id: resolve
+        run: python scripts/compatibility/watchdog.py resolve --output matrix.json --github-output "$GITHUB_OUTPUT"
+
+  compatibility:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: ${{ matrix.lane == 'preview' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: matrix.available
+        with:
+          python-version: ${{ matrix.python }}
+      - if: matrix.available
+        run: python -m pip install 'packaging>=24'
+      - if: matrix.available
+        env:
+          RELEASE: ${{ matrix.version }}
+          LANE: ${{ matrix.lane }}
+          WATCHDOG_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/compatibility/watchdog.py run --release "$RELEASE" --lane "$LANE" --output-dir "artifacts/$LANE"
+      - if: ${{ !matrix.available }}
+        run: |
+          mkdir -p artifacts/preview
+          printf '%s\n' '{"lane":"preview","status":"no-preview","reason":"No published prerelease newer than stable"}' > artifacts/preview/result.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-${{ matrix.lane }}
+          path: |
+            artifacts/${{ matrix.lane }}/*.json
+            artifacts/${{ matrix.lane }}/*.log
+            artifacts/${{ matrix.lane }}/*.xml
+            artifacts/${{ matrix.lane }}/*.txt
+          retention-days: 7
+      - if: always()
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          echo "## HA compatibility: $LANE" >> "$GITHUB_STEP_SUMMARY"
+          if test -f "artifacts/$LANE/result.json"; then
+            printf '\n```json\n' >> "$GITHUB_STEP_SUMMARY"
+            cat "artifacts/$LANE/result.json" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n```\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No result artifact: inspect setup/runner failure.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  report:
+    needs: [resolve, compatibility]
+    if: >-
+      always() &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: compatibility-*
+          path: artifacts
+      - if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WATCHDOG_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/compatibility/report.py
